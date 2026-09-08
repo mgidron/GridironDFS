@@ -18,6 +18,12 @@ NUMBER_FORMATS = {
     "Salary": "${:,.0f}",
 }
 
+#: An ECR-derived baseline is an estimate, not a measurement -- tint it so it
+#: is never read as a real game log at a glance.
+BASELINE_STYLES = {
+    "ECR est": "background-color: #e7f1ff; color: #0b4a8f; font-style: italic;",
+}
+
 STATUS_STYLES = {
     "Q": "background-color: #fff3cd; color: #7a5c00;",
     "QUESTIONABLE": "background-color: #fff3cd; color: #7a5c00;",
@@ -33,6 +39,12 @@ def _style_status(value: object) -> str:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return ""
     return STATUS_STYLES.get(str(value).strip().upper(), "")
+
+
+def _style_baseline(value: object) -> str:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    return BASELINE_STYLES.get(str(value).strip(), "")
 
 
 def format_projection_table(display_df: pd.DataFrame, max_rows: int | None = 100):
@@ -58,6 +70,8 @@ def format_projection_table(display_df: pd.DataFrame, max_rows: int | None = 100
 
     if "Status" in df.columns:
         styler = styler.map(_style_status, subset=["Status"])
+    if "Baseline" in df.columns:
+        styler = styler.map(_style_baseline, subset=["Baseline"])
 
     formats = {k: v for k, v in NUMBER_FORMATS.items() if k in df.columns}
     return (

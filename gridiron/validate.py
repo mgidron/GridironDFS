@@ -42,8 +42,14 @@ def validate_inputs(
     )
     rows += _issues(
         df, df["gsis_id"].notna() & df["ppg"].isna(), "error", "missing_baseline",
-        f"No games in the statistical window; projection not calculated",
+        "No games in the statistical window and no ECR to estimate from; "
+        "projection not calculated",
     )
+    if "baseline_source" in df.columns:
+        rows += _issues(
+            df, df["baseline_source"].eq("ecr_estimate"), "info", "estimated_baseline",
+            "No game log; PPG/Mean/StdDev estimated from expert consensus rank",
+        )
     rows += _issues(
         df, df["salary"].isna() | (df["salary"] <= 0), "error", "missing_salary",
         "Salary missing or non-positive; value and thresholds excluded",
@@ -110,7 +116,7 @@ def validate_inputs(
         )
 
     out = pd.DataFrame(rows)
-    severity_order = {"error": 0, "warning": 1}
+    severity_order = {"error": 0, "warning": 1, "info": 2}
     return (
         out.assign(_o=out["severity"].map(severity_order))
         .sort_values(["_o", "issue", "player"], na_position="last")

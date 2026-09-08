@@ -19,6 +19,7 @@ The DraftKings salary export is the only file you maintain by hand.
 | Vegas spreads and totals | `nflreadpy.load_schedules()` (`spread_line`, `total_line`) |
 | Injury designations | `nflreadpy.load_injuries()` |
 | DraftKings → nflverse player IDs | `nflreadpy.load_ff_playerids()` + `load_players()` |
+| Baselines for players with no game log | `nflreadpy.load_ff_rankings()` expert consensus rank |
 | Live odds *(optional)* | [odds-api.io](https://odds-api.io), when `ODDS_API_KEY` is set |
 
 ## Setup
@@ -120,6 +121,33 @@ has `MIN_CURRENT_WEEKS` (default 4) weeks played, they are computed from the
 **prior season**; after that, from the current season to date. In Week 1 of 2026
 everything therefore resolves off 2025.
 
+### Baselines without a game log
+
+That window leaves every rookie with no history, so they would drop off a Week 1
+slate however expensive they are. For those players two curves are fitted **at
+runtime** on the players who *do* have baselines, then applied to those who do not:
+
+```
+PPG    ~ a + b*log(ECR)    per position
+StdDev ~ a*Mean + b        per position
+```
+
+ECR is FantasyPros expert consensus rank from `load_ff_rankings()`, redraft pages
+only — dynasty ranks price in multi-year value and would rank rookies far above
+their current-season production. Typical fit quality (recomputed and printed every
+run): R² ≈ 0.85 WR, 0.82 TE, 0.81 RB, 0.63 QB.
+
+Guardrails:
+
+- Estimates **only ever fill blanks** — a measured baseline is never overwritten.
+- Predictions are clamped to the range actually observed at that position.
+- A position is skipped entirely unless `min_ecr_fit_players` (default 15) support
+  the fit, so a thin position stays blank rather than being extrapolated.
+- Every estimate is marked `ECR est` in the `Baseline` column, tinted in the
+  workbook, and listed on the Data Validation sheet.
+
+Set `ESTIMATE_MISSING_BASELINES = False` to turn this off and leave the gaps blank.
+
 ### Reference validation case
 
 Derek Carr — PPG 19.08, Salary $7,300, DVP 1.409, TmTot 25.00, AvgTmTot 21.19:
@@ -171,5 +199,27 @@ Some Player,00-0012345
 
 - `NFL_DraftKings_DFS_Projection_Model_Requirements.pdf` — the original spec
 - `Vegas_Odds_Projection_Example.png` — the reference spreadsheet
-- `FantasyPros_Fantasy_Football_Points_PPR.csv`, `NFL Team Tendencies-export-2026-08-10.csv`,
-  `StatRankings-OWS-_-2026-NFL-Preview-.pdf` — reference only; not model inputs
+- `FantasyPros_Fantasy_Football_Points_PPR.csv` — **cross-validation fixture**, not a
+  model input (see below)
+- `NFL Team Tendencies-export-2026-08-10.csv`, `StatRankings-OWS-_-2026-NFL-Preview-.pdf`
+  — reference only
+
+### Cross-validation against FantasyPros
+
+`tests/test_crossvalidation.py` checks our nflverse ingestion against an
+independent vendor's 2025 weekly scores — 5,945 QB/RB/WR/TE player-weeks, agreeing
+to a median delta of **0.0000**. That catches what unit tests cannot: a wrong
+season filter, a join that drops or duplicates rows, a scoring regression.
+
+Two differences are real and are asserted rather than smoothed over:
+
+- **DraftKings scoring sits above full PPR** by ~0.199/game, because of the
+  300-passing / 100-rushing / 100-receiving-yard bonuses. The test pins the size
+  and frequency of that gap.
+- **QBs differ by exactly one point per interception.** nflverse's
+  `fantasy_points_ppr` charges −2 for an interception; FantasyPros charges −1, and
+  so does DraftKings — so our `dk_points()` sides with FantasyPros and DK, not with
+  the nflverse PPR column. After crediting 1.0 per interception, 99.5% of QB weeks
+  agree exactly.
+
+The test needs nflverse data and skips itself when offline (`network` marker).

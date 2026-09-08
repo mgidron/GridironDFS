@@ -29,6 +29,7 @@ from .model import (
     run_pipeline,
     to_display_frame,
 )
+from .rankings import estimate_baselines, fit_ecr_curve, fit_std_curve
 from .scoring import dk_points
 from .teams import CANONICAL_TEAMS, normalize_team
 
@@ -42,8 +43,11 @@ __all__ = [
     "calculate_thresholds",
     "calculate_vegas_multiplier",
     "dk_points",
+    "estimate_baselines",
     "export_to_csv",
     "export_to_excel",
+    "fit_ecr_curve",
+    "fit_std_curve",
     "format_projection_table",
     "normalize_team",
     "run_pipeline",

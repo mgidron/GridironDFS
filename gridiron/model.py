@@ -42,7 +42,11 @@ DISPLAY_COLUMNS = {
     "prob_4x": "%4x",
     "mean": "Mean",
     "std_dev": "StdDev",
+    "baseline_source": "Baseline",
 }
+
+#: How ``baseline_source`` reads in the exported table.
+BASELINE_LABELS = {"game_log": "game log", "ecr_estimate": "ECR est"}
 
 
 def salary_per_1000(salary):
@@ -165,7 +169,10 @@ def sort_projections(df: pd.DataFrame, config: ModelConfig) -> pd.DataFrame:
 def to_display_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Select and rename columns into the reference sheet's layout."""
     present = {k: v for k, v in DISPLAY_COLUMNS.items() if k in df.columns}
-    return df[list(present)].rename(columns=present)
+    out = df[list(present)].rename(columns=present)
+    if "Baseline" in out.columns:
+        out["Baseline"] = out["Baseline"].map(BASELINE_LABELS).fillna(out["Baseline"])
+    return out
 
 
 def run_pipeline(config: ModelConfig) -> dict[str, object]:
@@ -175,7 +182,7 @@ def run_pipeline(config: ModelConfig) -> dict[str, object]:
     (reference-sheet layout), ``validation``, ``inputs``, plus the
     intermediate frames for the Raw Data sheet.
     """
-    from . import features, matching, sources, validate
+    from . import features, matching, rankings, sources, validate
 
     window = features.resolve_stat_window(config)
     stat_seasons = sorted(set(window.seasons))
@@ -255,6 +262,20 @@ def run_pipeline(config: ModelConfig) -> dict[str, object]:
     if "dk_status" in merged.columns:
         merged["status"] = merged["status"].fillna(merged["dk_status"])
 
+    # Fill baselines for players with no game log (rookies, mostly) from
+    # expert consensus rank. Runs after the merge because it needs each
+    # player's slate position, and only ever fills nulls.
+    ecr_fits = pd.DataFrame()
+    if config.estimate_missing_baselines:
+        n_before = int(merged["ppg"].notna().sum())
+        merged, ecr_fits = rankings.estimate_baselines(
+            merged, rankings.load_ff_rankings_pool(config), config
+        )
+        n_estimated = int(merged["ppg"].notna().sum()) - n_before
+        print(f"      estimated {n_estimated} baseline(s) from ECR")
+    elif "baseline_source" not in merged.columns:
+        merged["baseline_source"] = np.where(merged["ppg"].notna(), "game_log", pd.NA)
+
     projected = apply_model(merged, config)
 
     print("[7/7] Validating and ranking")
@@ -267,6 +288,10 @@ def run_pipeline(config: ModelConfig) -> dict[str, object]:
 
     n_full = int(ranked["projected_points"].notna().sum())
     print(f"      {n_full}/{len(ranked)} players fully projected")
+    if not ecr_fits.empty:
+        weak = ecr_fits[(ecr_fits["curve"] == "ppg~log(ecr)") & (ecr_fits["r_squared"] < 0.6)]
+        for _, row in weak.iterrows():
+            print(f"      note: {row['position']} ECR fit is weak (R^2={row['r_squared']:.2f})")
     if len(validation):
         print(f"      {len(validation)} validation issue(s) -- see the validation frame")
 
@@ -275,10 +300,12 @@ def run_pipeline(config: ModelConfig) -> dict[str, object]:
         "display": to_display_frame(ranked),
         "validation": validation,
         "inputs": pd.DataFrame(config.as_records()),
+        "ecr_fits": ecr_fits,
         "window": window,
         "raw": {
             "pool": pool,
             "baselines": baselines,
+            "ecr_fits": ecr_fits,
             "dvp": dvp,
             "vegas": vegas,
             "avg_team_totals": avg_totals,

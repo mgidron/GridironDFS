@@ -35,6 +35,7 @@ COLUMN_SPECS: dict[str, tuple[int, str | None]] = {
     "%4x": (9, "0.00%"),
     "Mean": (9, "0.00"),
     "StdDev": (9, "0.00"),
+    "Baseline": (11, None),
 }
 
 #: Higher-is-better columns get a 3-colour scale.
@@ -83,6 +84,7 @@ def export_to_excel(
     inputs_df: pd.DataFrame,
     raw: dict[str, pd.DataFrame] | None = None,
     path: Path | str = "output/nfl_dfs_projections.xlsx",
+    ecr_fits: pd.DataFrame | None = None,
 ) -> Path:
     """Write the formatted workbook and return the path it landed at."""
     path = Path(path)
@@ -141,10 +143,39 @@ def export_to_excel(
                         {"type": "cell", "criteria": "==", "value": f'"{text}"',
                          "format": book.add_format({"bg_color": colors[0], "font_color": colors[1]})},
                     )
+            # Mark estimated baselines so they cannot be read as measured ones.
+            if "Baseline" in display_df.columns:
+                i = display_df.columns.get_loc("Baseline")
+                sheet.conditional_format(
+                    1, i, n_rows, i,
+                    {"type": "cell", "criteria": "==", "value": '"ECR est"',
+                     "format": book.add_format(
+                         {"bg_color": "#E7F1FF", "font_color": "#0B4A8F", "italic": True}
+                     )},
+                )
 
         # --- Sheets 2-4 --------------------------------------------------
         _write_sheet(writer, validation_df, "Data Validation")
-        _write_sheet(writer, inputs_df, "Model Inputs", widths={"Parameter": 24, "Value": 48})
+
+        # Model Inputs carries the config, then the fitted ECR/StdDev curves
+        # underneath it so a weak fit is visible rather than buried.
+        inputs_out = inputs_df
+        if ecr_fits is not None and not ecr_fits.empty:
+            spacer = pd.DataFrame([{"Parameter": "", "Value": ""},
+                                   {"Parameter": "-- fitted baseline curves --", "Value": ""}])
+            fit_rows = pd.DataFrame(
+                {
+                    "Parameter": ecr_fits["position"] + " " + ecr_fits["curve"],
+                    "Value": ecr_fits.apply(
+                        lambda r: f"slope={r['slope']}, intercept={r['intercept']}, "
+                                  f"R2={r['r_squared']}, n={r['n_players']}",
+                        axis=1,
+                    ),
+                }
+            )
+            inputs_out = pd.concat([inputs_df, spacer, fit_rows], ignore_index=True)
+
+        _write_sheet(writer, inputs_out, "Model Inputs", widths={"Parameter": 30, "Value": 60})
 
         if raw:
             frames = []

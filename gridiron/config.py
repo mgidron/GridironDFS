@@ -41,6 +41,27 @@ class ModelConfig:
     min_games: int = 4
     season_types: tuple[str, ...] = ("REG",)
 
+    # --- ECR-derived baselines -------------------------------------------
+    #: Fill missing baselines from FantasyPros expert consensus rank. Without
+    #: this, every rookie drops off a Week 1 slate for want of a game log.
+    estimate_missing_baselines: bool = True
+    #: Redraft pages only. Dynasty rankings price in multi-year value and
+    #: would rank rookies far above their current-season production; mixing
+    #: the two scales corrupts the fit. Order matters -- earlier pages win
+    #: when a player appears on several.
+    ecr_pages: tuple[str, ...] = (
+        "redraft-qb",
+        "redraft-rb",
+        "redraft-wr",
+        "redraft-te",
+        "redraft-op",
+        "redraft-overall",
+    )
+    #: Minimum players with both a baseline and a rank before a position's
+    #: curve is fitted at all. Below this the position is left blank rather
+    #: than extrapolated from a handful of points.
+    min_ecr_fit_players: int = 15
+
     # --- Projection engine ----------------------------------------------
     projection_mode: str = "multiplicative"
     matchup_weight: float = 1.0  # additive mode only
