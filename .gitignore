@@ -32,3 +32,13 @@ secrets.json
 output/
 exports/
 *.parquet
+
+# Weekly slate inputs (re-exported from DraftKings each week, not source)
+data/DKSalaries*.csv
+
+# Test / tooling caches
+.pytest_cache/
+.nflreadpy_cache/
+
+# Real DraftKings export if dropped at the repo root
+/DKSalaries*.csv

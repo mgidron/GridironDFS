@@ -1,0 +1,14 @@
+nflreadpy>=0.1.0
+pandas>=2.0
+pyarrow>=14.0
+numpy>=1.26
+scipy>=1.11
+# Required by pandas Styler.background_gradient for the notebook heatmaps.
+matplotlib>=3.8
+XlsxWriter>=3.1
+openpyxl>=3.1
+requests>=2.31
+python-dotenv>=1.0
+jupyterlab>=4.0
+ipykernel>=6.29
+pytest>=8.0
