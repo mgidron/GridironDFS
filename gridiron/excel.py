@@ -3,6 +3,7 @@
 :func:`export_to_excel` writes the formatted four-sheet workbook;
 :func:`export_to_csv` writes the same projection table as a single flat CSV
 for feeding a lineup optimiser or another spreadsheet.
+:func:`export_snap_workbook` writes the snap model's own workbook.
 """
 
 from __future__ import annotations
@@ -186,5 +187,105 @@ def export_to_excel(
                     frames.append(pd.DataFrame({"__table__": [""]}))
             if frames:
                 _write_sheet(writer, pd.concat(frames, ignore_index=True), "Raw Data")
+
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Snap-based model workbook
+# ---------------------------------------------------------------------------
+
+#: Column -> (width, number format) for the snap model's Projections sheet.
+#: Snap % is stored as a 0-1 fraction so Excel's percent format is real
+#: rather than a "%" glued onto a number that is already 0-100.
+SNAP_COLUMN_SPECS: dict[str, tuple[int, str | None]] = {
+    "Name": (22, None),
+    "Team": (7, None),
+    "Position": (9, None),
+    "Week": (6, "0"),
+    "Opponent": (10, None),
+    "Salary": (10, "$#,##0"),
+    "Snap %": (9, "0.0%"),
+    "Team Snaps": (11, "0.0"),
+    "Opponent Snaps": (15, "0.0"),
+    "Proj Snap": (10, "0.0"),
+    "FPs/Snap": (10, "0.000"),
+    "Proj Pts": (10, "0.00"),
+    "Proj Value": (11, "0.00"),
+    "Spread": (9, "0.0"),
+    "O/U": (8, "0.0"),
+    "Implied Team Total": (18, "0.00"),
+    "Opp Weight": (11, "0.000"),
+}
+
+#: Higher is better -> green.
+SNAP_HEATMAP_COLUMNS = ("Snap %", "Proj Snap", "Proj Pts", "Proj Value")
+#: Centred on 1.00, where >1.00 is a favourable matchup.
+SNAP_CENTERED_COLUMNS = ("Opp Weight",)
+
+
+def export_snap_workbook(
+    display_df: pd.DataFrame,
+    validation_df: pd.DataFrame,
+    inputs_df: pd.DataFrame,
+    raw: dict[str, pd.DataFrame] | None = None,
+    path: Path | str = "output/NFL Projections Live.xlsx",
+) -> Path:
+    """Write the snap model's workbook and return the path it landed at.
+
+    The ``Projections`` sheet carries the section 19 columns with filterable
+    headers, a frozen header row and colour scales on the projection metrics.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    with pd.ExcelWriter(path, engine="xlsxwriter") as writer:
+        book = writer.book
+
+        display_df.to_excel(writer, sheet_name="Projections", index=False)
+        sheet = writer.sheets["Projections"]
+        header_fmt = book.add_format(
+            {"bold": True, "bg_color": "#4472C4", "font_color": "white",
+             "align": "center", "valign": "vcenter", "border": 1, "text_wrap": True}
+        )
+        for idx, col in enumerate(display_df.columns):
+            sheet.write(0, idx, col, header_fmt)
+            width, num_fmt = SNAP_COLUMN_SPECS.get(col, (14, None))
+            sheet.set_column(
+                idx, idx, width,
+                book.add_format({"num_format": num_fmt}) if num_fmt else None,
+            )
+
+        n_rows = len(display_df)
+        sheet.freeze_panes(1, 0)
+        if display_df.columns.size:
+            sheet.autofilter(0, 0, max(n_rows, 1), len(display_df.columns) - 1)
+
+        if n_rows:
+            for col in SNAP_HEATMAP_COLUMNS:
+                if col in display_df.columns:
+                    i = display_df.columns.get_loc(col)
+                    sheet.conditional_format(
+                        1, i, n_rows, i,
+                        {"type": "3_color_scale", "min_color": _RED,
+                         "mid_color": _YELLOW, "max_color": _GREEN},
+                    )
+            for col in SNAP_CENTERED_COLUMNS:
+                if col in display_df.columns:
+                    i = display_df.columns.get_loc(col)
+                    sheet.conditional_format(
+                        1, i, n_rows, i,
+                        {"type": "3_color_scale",
+                         "min_type": "num", "min_value": 0.85, "min_color": _RED,
+                         "mid_type": "num", "mid_value": 1.0, "mid_color": _YELLOW,
+                         "max_type": "num", "max_value": 1.15, "max_color": _GREEN},
+                    )
+
+        _write_sheet(writer, validation_df, "Data Validation")
+        _write_sheet(writer, inputs_df, "Model Inputs", widths={"Parameter": 30, "Value": 60})
+
+        for name, frame in (raw or {}).items():
+            if isinstance(frame, pd.DataFrame) and not frame.empty:
+                _write_sheet(writer, frame, name[:31])
 
     return path

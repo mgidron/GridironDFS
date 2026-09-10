@@ -1,6 +1,20 @@
 # GridironDFS
 
-A Python / Jupyter projection model for **NFL DraftKings DFS slates**.
+Python / Jupyter projection models for **NFL DraftKings DFS slates**.
+
+The repo holds **two independent models**, written against two different specs.
+They share ingestion, scoring and player matching, but project differently and
+export separate workbooks.
+
+| Notebook | Projects from | Spec |
+| --- | --- | --- |
+| `NFL_DFS_Projections_by_Vegas.ipynb` | `PPG × DVP × DIFF` — scoring average adjusted for matchup and game environment | `NFL_DraftKings_DFS_Projection_Model_Requirements.pdf` |
+| `NFL_Projections_Snap_Model.ipynb` | `Proj Snaps × Snap % × FP/Snap × Opp Weight` — usage and pace | `NFL_DFS_Python_Projection_Snap_Based_Model_Requirements.pdf` |
+
+Pick whichever suits the question: the Vegas model prices the *game*, the snap
+model prices *playing time*. Neither feeds the other.
+
+## The Vegas model
 
 It adjusts each player's baseline scoring average for the **game environment**
 (Vegas implied team total) and the **matchup** (defense vs. position), ranks by
@@ -35,14 +49,20 @@ cp .env.example .env                 # optional, only for live odds
 ## Running a slate
 
 1. Export the contest CSV from DraftKings (**Contest → Export to CSV**) and save
-   it as `data/DKSalaries.csv`.
-2. Open the notebook, set `SEASON` and `WEEK` in the configuration cell, Run All.
+   it as `data/DKSalaries.csv` for the Vegas model, or `DKSalaries.csv` at the
+   repo root for the snap model. Both paths are configuration, not convention —
+   set `DK_SALARIES_PATH` in the notebook's first cell to point anywhere.
+2. Open a notebook, set `SEASON` and `WEEK` in the configuration cell, Run All.
 
 ```bash
-.venv/bin/jupyter lab NFL_DFS_Projections_by_Vegas.ipynb
+.venv/bin/jupyter lab NFL_DFS_Projections_by_Vegas.ipynb    # Vegas model
+.venv/bin/jupyter lab NFL_Projections_Snap_Model.ipynb      # snap model
 ```
 
-Two files land in `output/`, both holding the same projection table:
+On Windows the launcher is `.venv\Scripts\jupyter.exe`.
+
+The snap model writes one file, `output/NFL Projections Live.xlsx`. The Vegas
+model writes two into `output/`, both holding the same projection table:
 
 | File | Shape |
 | --- | --- |
@@ -166,11 +186,72 @@ Asserted in `tests/test_model.py`. Run the suite with:
 .venv/bin/python -m pytest
 ```
 
+## The snap model
+
+`NFL_Projections_Snap_Model.ipynb` builds the projection up from playing time
+instead of down from a scoring average:
+
+| Quantity | Formula | Spec |
+| --- | --- | --- |
+| Snap % | mean offensive snap share over the window | §8 |
+| FP/Snap | total DK points ÷ total offensive snaps | §9 |
+| Team / Opponent Snaps | mean offensive plays per game | §11–12 |
+| Proj Snap | `(Team Snaps + Opponent Snaps) / 2` | §13 |
+| Spread | player's team perspective, **favourite negative** | §14 |
+| Implied Team Total | `(O/U / 2) - (Spread / 2)` | §15 |
+| Opp Weight | opponent yds/play allowed ÷ league average | §16 |
+| **Proj Pts** | `Proj Snap × Snap % × FP/Snap × Opp Weight` | §17 |
+| Proj Value | `Proj Pts / (Salary / 1000)` | §18 |
+
+It writes `output/NFL Projections Live.xlsx` with the 17 columns of §19 on a
+`Projections` sheet, plus `Data Validation` and `Model Inputs`.
+
+Three things about it are worth knowing before reading its numbers.
+
+**Snap counts are keyed on Pro Football Reference ids**, not `gsis_id`, so a
+DraftKings player needs two hops to reach their snap share — `DK name → gsis_id
+→ pfr_id → snaps`. Both match rates are printed (currently 99.1% and 91.9%);
+a silent failure on the second would blank a player's usage while every other
+input still looked fine.
+
+**Team offensive snaps come from the snap table itself.** The largest
+`offense_snaps` figure among a team's players in one game is the team's
+offensive total, because PFR counts linemen. Checked against `offense_snaps /
+offense_pct`, the two agree exactly on 541 of 544 team-games in 2025.
+
+**The spread convention is inverted relative to nflverse.** `spread_line` is
+positive when the *home* team is favoured; §14 wants the player's own team's
+perspective with a favourite shown as −3.5. `build_vegas` re-signs before
+applying §15, and asserts both sides of a game still sum to the posted total.
+
+### What it cannot project, and why that is deliberate
+
+§22 forbids substituting zero for missing data, so a player the model cannot
+measure gets a **blank** projection and a row on the Data Validation sheet.
+In 2026 week 1 that is 305 of 681 players — overwhelmingly 2026 rookies and
+players who missed 2025 entirely (Jeremiyah Love, Carnell Tate, Deshaun Watson).
+They have no NFL snaps to average, and the snap spec has no ECR-style estimator
+to fall back on, unlike the Vegas model.
+
+A *measured* zero is different and is kept: a blocking tight end with 133 snaps
+and no touches really does project 0.00.
+
+### Statistical window
+
+Identical policy to the Vegas model, and the same
+`features.resolve_stat_window()` code path: until the current season has
+`min_current_weeks` (default 4) weeks played, everything historical comes from
+the prior season. Vegas lines are always live for the slate being projected, so
+in 2026 week 1 the statistics are 2025 while the odds are current. The window in
+force is printed and written to the Model Inputs sheet.
+
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `NFL_DFS_Projections_by_Vegas.ipynb` | Driver: config → run → styled table → Excel |
+| `NFL_DFS_Projections_by_Vegas.ipynb` | Vegas model driver: config → run → styled table → Excel |
+| `NFL_Projections_Snap_Model.ipynb` | Snap model driver, 15 sections per its spec §24 |
+| `gridiron/snaps.py` | Snap model: usage, pace, matchup weight, projection |
 | `gridiron/config.py` | `ModelConfig` — every tunable |
 | `gridiron/teams.py` | Canonical abbreviations (nflverse spells the Rams `LA`, DK says `LAR`) |
 | `gridiron/scoring.py` | DraftKings Classic scoring |
@@ -180,6 +261,7 @@ Asserted in `tests/test_model.py`. Run the suite with:
 | `gridiron/model.py` | Projection + probability engine, `run_pipeline()` |
 | `gridiron/validate.py` | Data-quality report |
 | `gridiron/display.py` / `excel.py` | Styler, workbook export, and flat CSV export |
+| `tests/test_snaps.py` | Snap model unit tests |
 | `scripts/make_sample_slate.py` | Synthetic DK file for smoke tests |
 
 ### Player name matching
