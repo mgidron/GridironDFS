@@ -1,6 +1,6 @@
 """Independent cross-validation against FantasyPros 2025 weekly scores.
 
-`FantasyPros_Fantasy_Football_Points_PPR.csv` is not a model input -- everything
+`tests/fixtures/fantasypros_2025_ppr.csv` is not a model input -- everything
 it holds comes from nflverse already. It earns its place as a *second opinion*:
 a different vendor's scoring for the same season, which lets us assert that our
 nflverse ingestion, weekly aggregation and name normalisation all reproduce it.
@@ -24,7 +24,7 @@ import pytest
 from gridiron.matching import clean_name
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-FIXTURE = PROJECT_ROOT / "FantasyPros_Fantasy_Football_Points_PPR.csv"
+FIXTURE = PROJECT_ROOT / "tests" / "fixtures" / "fantasypros_2025_ppr.csv"
 
 SEASON = 2025
 POSITIONS = ("QB", "RB", "WR", "TE")

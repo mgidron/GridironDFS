@@ -17,23 +17,45 @@ class StatWindow:
     seasons: list[int]
     max_week: int | None
     label: str
+    #: Optional ``(season, first_week, last_week)`` ranges. When set they
+    #: replace the seasons/max_week rule, so one window can span two seasons.
+    segments: tuple[tuple[int, int, int], ...] | None = None
 
     def filter(self, df: pd.DataFrame, week_col: str = "week") -> pd.DataFrame:
+        if self.segments is not None:
+            keep = pd.Series(False, index=df.index)
+            for season, first, last in self.segments:
+                keep |= (df["season"] == season) & df[week_col].between(first, last)
+            return df[keep]
         out = df[df["season"].isin(self.seasons)]
         if self.max_week is not None:
             out = out[out[week_col] <= self.max_week]
         return out
 
 
+def regular_season_weeks(season: int) -> int:
+    """Number of regular-season weeks: 18 since 2021, 17 before."""
+    return 18 if season >= 2021 else 17
+
+
 def resolve_stat_window(config: ModelConfig) -> StatWindow:
     """Pick the statistical window for the configured slate.
 
     Until the current season has ``min_current_weeks`` weeks in the books,
-    everything is computed from the prior season; after that the model
-    switches to current-season-to-date.
+    everything is computed from the prior season -- all of it, or only its
+    last ``prior_season_weeks`` weeks plus the current season's completed
+    weeks. After that the model switches to current-season-to-date.
     """
-    if config.week <= config.min_current_weeks:
-        prior = config.season - 1
+    if config.week > config.min_current_weeks:
+        return StatWindow(
+            seasons=[config.season],
+            max_week=config.week - 1,
+            label=f"{config.season} weeks 1-{config.week - 1}",
+        )
+
+    prior = config.season - 1
+    prior_weeks = getattr(config, "prior_season_weeks", None)
+    if prior_weeks is None:
         return StatWindow(
             seasons=[prior],
             max_week=None,
@@ -42,10 +64,19 @@ def resolve_stat_window(config: ModelConfig) -> StatWindow:
                 f"min_current_weeks={config.min_current_weeks})"
             ),
         )
+
+    last = regular_season_weeks(prior)
+    first = max(1, last - prior_weeks + 1)
+    segments = [(prior, first, last)]
+    label = f"{prior} weeks {first}-{last}"
+    if config.week > 1:
+        segments.append((config.season, 1, config.week - 1))
+        label += f" + {config.season} weeks 1-{config.week - 1}"
     return StatWindow(
-        seasons=[config.season],
-        max_week=config.week - 1,
-        label=f"{config.season} weeks 1-{config.week - 1}",
+        seasons=[season for season, _, _ in segments],
+        max_week=None,
+        label=label,
+        segments=tuple(segments),
     )
 
 

@@ -130,6 +130,59 @@ def load_dk_salaries(path: Path | str) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
+# FantasyPros weekly points (manual current-season supplement)
+# ---------------------------------------------------------------------------
+
+#: "Caleb Williams   CHI" -> ("Caleb Williams", "CHI")
+FANTASYPROS_PLAYER_RE = re.compile(r"^\s*(.*?)\s{2,}([A-Za-z]{2,4})\s*$")
+
+
+def load_fantasypros_weekly(path: Path | str, season: int) -> pd.DataFrame:
+    """Load a FantasyPros weekly points export into long, one-row-per-game form.
+
+    The export has one column per week (``1``, ``2``, ...). ``BYE`` and blank
+    cells are games not played and are dropped. Points are FantasyPros'
+    scoring, stored in ``dk_points`` so the feature builders can read them.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"FantasyPros points file not found at {path}.")
+
+    raw = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
+    missing = [c for c in ("PLAYER", "POS") if c not in raw.columns]
+    if missing:
+        raise ValueError(
+            f"{path} is missing expected FantasyPros column(s): {missing}. "
+            f"Found: {list(raw.columns)}"
+        )
+    week_cols = [c for c in raw.columns if str(c).strip().isdigit()]
+
+    parsed = raw["PLAYER"].astype(str).str.extract(FANTASYPROS_PLAYER_RE)
+    df = pd.DataFrame(
+        {
+            "player_name": parsed[0].str.strip(),
+            "team": parsed[1].map(normalize_team),
+            "position": raw["POS"].astype(str).str.strip().str.upper(),
+        }
+    )
+    df = pd.concat([df, raw[week_cols]], axis=1)
+
+    long = df.melt(
+        id_vars=["player_name", "team", "position"],
+        value_vars=week_cols,
+        var_name="week",
+        value_name="dk_points",
+    )
+    long["dk_points"] = pd.to_numeric(long["dk_points"], errors="coerce")
+    long = long.dropna(subset=["dk_points", "player_name"])
+    long["week"] = long["week"].astype(int)
+    long["season"] = season
+    long["season_type"] = "REG"
+    long["points_source"] = "fantasypros"
+    return long.reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------
 # nflverse
 # ---------------------------------------------------------------------------
 

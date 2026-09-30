@@ -392,3 +392,44 @@ def test_config_switches_to_the_current_season_once_enough_weeks_are_played():
     window = resolve_stat_window(SnapConfig(season=2026, week=6, min_current_weeks=4))
     assert window.seasons == [2026]
     assert window.max_week == 5
+
+
+def test_prior_season_weeks_window_for_snap_config():
+    from gridiron.features import resolve_stat_window
+
+    window = resolve_stat_window(SnapConfig(season=2026, week=2, prior_season_weeks=4))
+    assert window.segments == ((2025, 15, 18), (2026, 1, 1))
+
+
+def test_snap_rates_respect_segmented_window():
+    """2025 week 14 and 2026 week 2 fall outside a week-2 window."""
+    import pandas as pd
+    import pytest
+
+    from gridiron.features import resolve_stat_window
+    from gridiron.snaps import build_snap_rates
+
+    cfg = SnapConfig(season=2026, week=2, prior_season_weeks=4)
+    snaps = pd.DataFrame(
+        [
+            {"pfr_player_id": "p1", "season": season, "week": week, "game_type": "REG",
+             "offense_pct": pct, "offense_snaps": round(pct * 60)}
+            for season, week, pct in [(2025, 14, 0.9), (2025, 15, 0.5), (2026, 1, 0.7), (2026, 2, 0.1)]
+        ]
+    )
+    out = build_snap_rates(snaps, resolve_stat_window(cfg), cfg)
+    assert out.loc[0, "snap_games"] == 2
+    assert out.loc[0, "snap_pct"] == pytest.approx(0.6)
+
+
+def test_nflverse_weekly_seasons_skip_current_season_when_csv_set():
+    from pathlib import Path
+
+    from gridiron.features import resolve_stat_window
+    from gridiron.model import nflverse_weekly_seasons
+
+    cfg = SnapConfig(season=2026, week=2, prior_season_weeks=4)
+    window = resolve_stat_window(cfg)
+    assert nflverse_weekly_seasons(window, cfg) == [2025, 2026]
+    with_csv = cfg.with_(current_season_points_path=Path("points.csv"))
+    assert nflverse_weekly_seasons(window, with_csv) == [2025]

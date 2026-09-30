@@ -13,7 +13,7 @@ from gridiron.features import (
     resolve_stat_window,
 )
 from gridiron.matching import clean_name
-from gridiron.sources import parse_game_info
+from gridiron.sources import load_fantasypros_weekly, parse_game_info
 
 
 # --- Window policy ------------------------------------------------------
@@ -35,6 +35,35 @@ def test_after_switch_uses_current_season_to_date():
     window = resolve_stat_window(ModelConfig(season=2026, week=5, min_current_weeks=4))
     assert window.seasons == [2026]
     assert window.max_week == 4  # completed weeks only, never the slate week
+
+
+def test_prior_season_weeks_week_one_uses_only_last_weeks():
+    window = resolve_stat_window(ModelConfig(season=2026, week=1, prior_season_weeks=4))
+    assert window.segments == ((2025, 15, 18),)
+
+
+def test_prior_season_weeks_blends_in_completed_current_weeks():
+    window = resolve_stat_window(ModelConfig(season=2026, week=2, prior_season_weeks=4))
+    assert window.segments == ((2025, 15, 18), (2026, 1, 1))
+    assert window.label == "2025 weeks 15-18 + 2026 weeks 1-1"
+
+
+def test_prior_season_weeks_ignored_after_switch():
+    window = resolve_stat_window(
+        ModelConfig(season=2026, week=5, min_current_weeks=4, prior_season_weeks=4)
+    )
+    assert window.segments is None
+    assert window.seasons == [2026]
+    assert window.max_week == 4
+
+
+def test_segmented_window_filters_each_season_by_its_own_weeks():
+    window = resolve_stat_window(ModelConfig(season=2026, week=2, prior_season_weeks=4))
+    df = pd.DataFrame(
+        {"season": [2025, 2025, 2025, 2026, 2026], "week": [14, 15, 18, 1, 2]}
+    )
+    kept = window.filter(df)
+    assert list(zip(kept["season"], kept["week"])) == [(2025, 15), (2025, 18), (2026, 1)]
 
 
 # --- Vegas implied totals -----------------------------------------------
@@ -152,6 +181,29 @@ def test_parse_game_info(game_info, expected):
 def test_unparseable_game_info_returns_na():
     away, home = parse_game_info("Postponed")
     assert pd.isna(away) and pd.isna(home)
+
+
+# --- FantasyPros weekly points ------------------------------------------
+
+
+def test_load_fantasypros_weekly(tmp_path):
+    path = tmp_path / "fp.csv"
+    path.write_text(
+        "RK,PLAYER,POS,GP,1,2,AVG,TTL\n"
+        "1,Caleb Williams   CHI,QB,2,37.3,20.0,28.7,57.3\n"
+        "2,Trevor Lawrence   JAC,QB,1,BYE,26.1,26.1,26.1\n"
+        "3,Amon-Ra St. Brown   DET,WR,1,18.7,,18.7,18.7\n"
+    )
+    out = load_fantasypros_weekly(path, 2026)
+    rows = set(zip(out["player_name"], out["team"], out["week"], out["dk_points"]))
+    assert rows == {
+        ("Caleb Williams", "CHI", 1, 37.3),
+        ("Caleb Williams", "CHI", 2, 20.0),
+        ("Trevor Lawrence", "JAX", 2, 26.1),   # BYE dropped, JAC -> JAX
+        ("Amon-Ra St. Brown", "DET", 1, 18.7),  # blank week dropped
+    }
+    assert set(out["season"]) == {2026}
+    assert set(out["season_type"]) == {"REG"}
 
 
 # --- Name cleaning ------------------------------------------------------

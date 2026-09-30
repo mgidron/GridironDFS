@@ -175,6 +175,81 @@ def to_display_frame(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def uses_current_season_points(window, config) -> bool:
+    """True when current-season fantasy points come from the FantasyPros file.
+
+    Works with any config carrying ``season`` and ``current_season_points_path``
+    (``ModelConfig`` or ``SnapConfig``).
+    """
+    return (
+        getattr(config, "current_season_points_path", None) is not None
+        and config.season in window.seasons
+    )
+
+
+def nflverse_weekly_seasons(window, config) -> list[int]:
+    """Seasons whose weekly fantasy points should still be read from nflverse."""
+    skip_current = uses_current_season_points(window, config)
+    return [
+        season
+        for season in sorted(set(window.seasons))
+        if not (skip_current and season == config.season)
+    ]
+
+
+def load_current_season_points(
+    config: ModelConfig,
+    schedule: pd.DataFrame,
+    player_ids: pd.DataFrame,
+    nflverse_players: pd.DataFrame,
+) -> pd.DataFrame:
+    """Current-season game log from the FantasyPros CSV, shaped like nflverse weekly.
+
+    Names resolve to ``player_id`` through the same matcher as the DraftKings
+    pool, and each game's opponent comes from the schedule, so the rows feed
+    baselines and DvP exactly like nflverse rows do.
+    """
+    from . import matching, sources
+
+    path = config.current_season_points_path
+    fp = sources.load_fantasypros_weekly(path, config.season)
+    fp = fp[fp["position"].isin(config.positions)]
+    fp = matching.resolve_players(
+        fp, player_ids, nflverse_players, overrides_path=config.name_overrides_path
+    )
+
+    games = schedule[["season", "week", "home_team", "away_team"]]
+    opponents = pd.concat(
+        [
+            games.rename(columns={"home_team": "team", "away_team": "opponent_team"}),
+            games.rename(columns={"away_team": "team", "home_team": "opponent_team"}),
+        ],
+        ignore_index=True,
+    ).drop_duplicates(subset=["season", "week", "team"])
+    fp = fp.merge(opponents, on=["season", "week", "team"], how="left", validate="many_to_one")
+
+    players = fp.drop_duplicates(subset=["player_name", "team"])
+    unmatched = players[players["gsis_id"].isna()]
+    weeks = sorted(int(week) for week in fp["week"].unique())
+    print(
+        f"      {path.name}: {len(fp)} game(s) for weeks {weeks}, matched "
+        f"{len(players) - len(unmatched)}/{len(players)} players"
+    )
+    if len(unmatched):
+        names = ", ".join(unmatched["player_name"].head(10))
+        print(f"      unmatched FantasyPros players (excluded): {names}")
+    no_opponent = int(fp["opponent_team"].isna().sum())
+    if no_opponent:
+        print(f"      {no_opponent} FantasyPros game(s) have no schedule opponent (skipped by DvP)")
+
+    fp = fp.rename(columns={"gsis_id": "player_id"}).dropna(subset=["player_id"])
+    keep = [
+        "player_id", "player_name", "position", "team", "opponent_team",
+        "season", "week", "season_type", "dk_points", "points_source",
+    ]
+    return fp[keep].reset_index(drop=True)
+
+
 def run_pipeline(config: ModelConfig) -> dict[str, object]:
     """Load every input, build features, project, validate, and rank.
 
@@ -185,8 +260,9 @@ def run_pipeline(config: ModelConfig) -> dict[str, object]:
     from . import features, matching, rankings, sources, validate
 
     window = features.resolve_stat_window(config)
-    stat_seasons = sorted(set(window.seasons))
     schedule_seasons = sorted(set(window.seasons) | {config.season})
+    use_points_csv = uses_current_season_points(window, config)
+    nflverse_seasons = nflverse_weekly_seasons(window, config)
 
     print(f"[1/7] Statistical window: {window.label}")
 
@@ -194,20 +270,26 @@ def run_pipeline(config: ModelConfig) -> dict[str, object]:
     pool = sources.load_dk_salaries(config.dk_salaries_path)
     print(f"      {len(pool)} players, {pool['team'].nunique()} teams")
 
-    print(f"[3/7] Loading nflverse weekly stats for {stat_seasons}")
-    weekly = sources.load_weekly_stats(stat_seasons)
+    print(f"[3/7] Loading nflverse weekly stats for {nflverse_seasons}")
+    weekly = sources.load_weekly_stats(nflverse_seasons) if nflverse_seasons else pd.DataFrame()
     schedule = sources.load_schedule(schedule_seasons)
     injuries = sources.load_injury_report(config.season, config.week)
 
     print("[4/7] Resolving DraftKings names to nflverse player IDs")
+    player_ids = sources.load_player_ids()
+    nflverse_players = sources.load_nflverse_players()
     pool = matching.resolve_players(
         pool,
-        sources.load_player_ids(),
-        sources.load_nflverse_players(),
+        player_ids,
+        nflverse_players,
         overrides_path=config.name_overrides_path,
     )
     rate = matching.match_rate(pool)
     print(f"      matched {rate:.1%} ({int(pool['gsis_id'].notna().sum())}/{len(pool)})")
+
+    if use_points_csv:
+        current = load_current_season_points(config, schedule, player_ids, nflverse_players)
+        weekly = pd.concat([weekly, current], ignore_index=True)
 
     print("[5/7] Building features")
     slate_schedule = schedule[

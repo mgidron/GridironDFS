@@ -40,6 +40,13 @@ class ModelConfig:
     #: so no probability is reported off a meaningless distribution.
     min_games: int = 4
     season_types: tuple[str, ...] = ("REG",)
+    #: When set, the early-season window uses only the last N regular-season
+    #: weeks of the prior season, plus the current season's completed weeks.
+    #: ``None`` keeps the whole prior season.
+    prior_season_weeks: int | None = None
+    #: FantasyPros weekly points CSV for the current season. When set, current-
+    #: season history comes from this file instead of nflverse.
+    current_season_points_path: Path | None = None
 
     # --- ECR-derived baselines -------------------------------------------
     #: Fill missing baselines from FantasyPros expert consensus rank. Without

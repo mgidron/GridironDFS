@@ -83,6 +83,13 @@ class SnapConfig:
     #: Offensive snaps a player needs in the window before FP/Snap is quoted.
     #: Below it the rate is left blank rather than computed off a cameo.
     min_snaps: int = 50
+    #: When set, the early-season window uses only the last N regular-season
+    #: weeks of the prior season, plus the current season's completed weeks.
+    #: ``None`` keeps the whole prior season.
+    prior_season_weeks: int | None = None
+    #: FantasyPros weekly points CSV for the current season. When set, current-
+    #: season fantasy points come from this file; snaps and team stats stay nflverse.
+    current_season_points_path: Path | None = None
 
     positions: tuple[str, ...] = ("QB", "RB", "WR", "TE")
     season_types: tuple[str, ...] = ("REG",)
@@ -675,6 +682,11 @@ def format_snap_table(display_df: pd.DataFrame, max_rows: int | None = 50):
 def run_snap_pipeline(config: SnapConfig, verbose: bool = True) -> dict:
     """Load every input, build the features, project, validate and rank."""
     from . import matching, sources
+    from .model import (
+        load_current_season_points,
+        nflverse_weekly_seasons,
+        uses_current_season_points,
+    )
 
     def log(message: str) -> None:
         if verbose:
@@ -690,19 +702,24 @@ def run_snap_pipeline(config: SnapConfig, verbose: bool = True) -> dict:
     log(f"      {len(pool)} offensive players, {pool['team'].nunique()} teams")
 
     log(f"[3/8] Loading nflverse data for {window.seasons}")
-    weekly = sources.load_weekly_stats(window.seasons)
+    weekly_seasons = nflverse_weekly_seasons(window, config)
+    weekly = sources.load_weekly_stats(weekly_seasons) if weekly_seasons else pd.DataFrame()
     schedule = sources.load_schedule(sorted({*window.seasons, config.season}))
     snaps = load_snap_counts(window.seasons)
     team_stats = load_team_stats(window.seasons)
 
     log("[4/8] Resolving player identities")
     player_ids = sources.load_player_ids()
+    nflverse_players = sources.load_nflverse_players()
     pool = matching.resolve_players(
         pool,
         player_ids,
-        sources.load_nflverse_players(),
+        nflverse_players,
         overrides_path=config.name_overrides_path,
     )
+    if uses_current_season_points(window, config):
+        current = load_current_season_points(config, schedule, player_ids, nflverse_players)
+        weekly = pd.concat([weekly, current], ignore_index=True)
     log(f"      DraftKings -> gsis_id: {matching.match_rate(pool):.1%}")
     pool = resolve_pfr_ids(pool, player_ids, snaps)
     log(f"      gsis_id -> pfr_id:     {pfr_match_rate(pool):.1%}")

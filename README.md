@@ -281,8 +281,10 @@ Some Player,00-0012345
 
 - `NFL_DraftKings_DFS_Projection_Model_Requirements.pdf` — the original spec
 - `Vegas_Odds_Projection_Example.png` — the reference spreadsheet
-- `FantasyPros_Fantasy_Football_Points_PPR.csv` — **cross-validation fixture**, not a
-  model input (see below)
+- `FantasyPros_Fantasy_Football_Points_PPR.csv` — current-season weekly PPR points,
+  the manual model input both notebooks read for the current season
+- `tests/fixtures/fantasypros_2025_ppr.csv` — **cross-validation fixture** of 2025
+  weekly scores, not a model input (see below)
 - `NFL Team Tendencies-export-2026-08-10.csv`, `StatRankings-OWS-_-2026-NFL-Preview-.pdf`
   — reference only
 
