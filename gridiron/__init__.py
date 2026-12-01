@@ -18,7 +18,7 @@ Typical use::
 
 from .config import ModelConfig
 from .display import format_projection_table
-from .excel import export_snap_workbook, export_to_csv, export_to_excel
+from .excel import export_showdown_workbook, export_to_csv, export_to_excel
 from .model import (
     apply_model,
     calculate_probabilities,
@@ -31,13 +31,11 @@ from .model import (
 )
 from .rankings import estimate_baselines, fit_ecr_curve, fit_std_curve
 from .scoring import dk_points
-from .snaps import SnapConfig, run_snap_pipeline, sort_projections
 from .teams import CANONICAL_TEAMS, normalize_team
 
 __all__ = [
     "CANONICAL_TEAMS",
     "ModelConfig",
-    "SnapConfig",
     "apply_model",
     "calculate_probabilities",
     "calculate_projected_points",
@@ -46,7 +44,7 @@ __all__ = [
     "calculate_vegas_multiplier",
     "dk_points",
     "estimate_baselines",
-    "export_snap_workbook",
+    "export_showdown_workbook",
     "export_to_csv",
     "export_to_excel",
     "fit_ecr_curve",
@@ -54,8 +52,6 @@ __all__ = [
     "format_projection_table",
     "normalize_team",
     "run_pipeline",
-    "run_snap_pipeline",
-    "sort_projections",
     "to_display_frame",
 ]
 

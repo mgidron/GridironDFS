@@ -8,6 +8,10 @@ matplotlib>=3.8
 XlsxWriter>=3.1
 openpyxl>=3.1
 requests>=2.31
+# Game-winner model (NFL_Game_Winner_Prediction.ipynb). XGBoost on macOS needs `brew install libomp`.
+scikit-learn>=1.5
+xgboost>=2.0
+seaborn>=0.13
 python-dotenv>=1.0
 jupyterlab>=4.0
 ipykernel>=6.29

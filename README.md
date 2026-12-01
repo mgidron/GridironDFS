@@ -1,22 +1,8 @@
 # GridironDFS
 
-Python / Jupyter projection models for **NFL DraftKings DFS slates**.
+A Python / Jupyter projection model for **NFL DraftKings DFS slates**.
 
-The repo holds **two independent models**, written against two different specs.
-They share ingestion, scoring and player matching, but project differently and
-export separate workbooks.
-
-| Notebook | Projects from | Spec |
-| --- | --- | --- |
-| `NFL_DFS_Projections_by_Vegas.ipynb` | `PPG × DVP × DIFF` — scoring average adjusted for matchup and game environment | `NFL_DraftKings_DFS_Projection_Model_Requirements.pdf` |
-| `NFL_Projections_Snap_Model.ipynb` | `Proj Snaps × Snap % × FP/Snap × Opp Weight` — usage and pace | `NFL_DFS_Python_Projection_Snap_Based_Model_Requirements.pdf` |
-
-Pick whichever suits the question: the Vegas model prices the *game*, the snap
-model prices *playing time*. Neither feeds the other.
-
-## The Vegas model
-
-It adjusts each player's baseline scoring average for the **game environment**
+The model adjusts each player's baseline scoring average for the **game environment**
 (Vegas implied team total) and the **matchup** (defense vs. position), ranks by
 projected points and value, reports the probability of returning 2x / 3x / 4x
 salary, and exports a formatted Excel workbook.
@@ -49,20 +35,17 @@ cp .env.example .env                 # optional, only for live odds
 ## Running a slate
 
 1. Export the contest CSV from DraftKings (**Contest → Export to CSV**) and save
-   it as `data/DKSalaries.csv` for the Vegas model, or `DKSalaries.csv` at the
-   repo root for the snap model. Both paths are configuration, not convention —
+   it as `data/DKSalaries.csv`. The path is configuration, not convention —
    set `DK_SALARIES_PATH` in the notebook's first cell to point anywhere.
-2. Open a notebook, set `SEASON` and `WEEK` in the configuration cell, Run All.
+2. Open the notebook, set `SEASON` and `WEEK` in the configuration cell, Run All.
 
 ```bash
-.venv/bin/jupyter lab NFL_DFS_Projections_by_Vegas.ipynb    # Vegas model
-.venv/bin/jupyter lab NFL_Projections_Snap_Model.ipynb      # snap model
+.venv/bin/jupyter lab NFL_DFS_Projections_by_Vegas.ipynb
 ```
 
 On Windows the launcher is `.venv\Scripts\jupyter.exe`.
 
-The snap model writes one file, `output/NFL Projections Live.xlsx`. The Vegas
-model writes two into `output/`, both holding the same projection table:
+The model writes two files into `output/`, both holding the same projection table:
 
 | File | Shape |
 | --- | --- |
@@ -186,72 +169,11 @@ Asserted in `tests/test_model.py`. Run the suite with:
 .venv/bin/python -m pytest
 ```
 
-## The snap model
-
-`NFL_Projections_Snap_Model.ipynb` builds the projection up from playing time
-instead of down from a scoring average:
-
-| Quantity | Formula | Spec |
-| --- | --- | --- |
-| Snap % | mean offensive snap share over the window | §8 |
-| FP/Snap | total DK points ÷ total offensive snaps | §9 |
-| Team / Opponent Snaps | mean offensive plays per game | §11–12 |
-| Proj Snap | `(Team Snaps + Opponent Snaps) / 2` | §13 |
-| Spread | player's team perspective, **favourite negative** | §14 |
-| Implied Team Total | `(O/U / 2) - (Spread / 2)` | §15 |
-| Opp Weight | opponent yds/play allowed ÷ league average | §16 |
-| **Proj Pts** | `Proj Snap × Snap % × FP/Snap × Opp Weight` | §17 |
-| Proj Value | `Proj Pts / (Salary / 1000)` | §18 |
-
-It writes `output/NFL Projections Live.xlsx` with the 17 columns of §19 on a
-`Projections` sheet, plus `Data Validation` and `Model Inputs`.
-
-Three things about it are worth knowing before reading its numbers.
-
-**Snap counts are keyed on Pro Football Reference ids**, not `gsis_id`, so a
-DraftKings player needs two hops to reach their snap share — `DK name → gsis_id
-→ pfr_id → snaps`. Both match rates are printed (currently 99.1% and 91.9%);
-a silent failure on the second would blank a player's usage while every other
-input still looked fine.
-
-**Team offensive snaps come from the snap table itself.** The largest
-`offense_snaps` figure among a team's players in one game is the team's
-offensive total, because PFR counts linemen. Checked against `offense_snaps /
-offense_pct`, the two agree exactly on 541 of 544 team-games in 2025.
-
-**The spread convention is inverted relative to nflverse.** `spread_line` is
-positive when the *home* team is favoured; §14 wants the player's own team's
-perspective with a favourite shown as −3.5. `build_vegas` re-signs before
-applying §15, and asserts both sides of a game still sum to the posted total.
-
-### What it cannot project, and why that is deliberate
-
-§22 forbids substituting zero for missing data, so a player the model cannot
-measure gets a **blank** projection and a row on the Data Validation sheet.
-In 2026 week 1 that is 305 of 681 players — overwhelmingly 2026 rookies and
-players who missed 2025 entirely (Jeremiyah Love, Carnell Tate, Deshaun Watson).
-They have no NFL snaps to average, and the snap spec has no ECR-style estimator
-to fall back on, unlike the Vegas model.
-
-A *measured* zero is different and is kept: a blocking tight end with 133 snaps
-and no touches really does project 0.00.
-
-### Statistical window
-
-Identical policy to the Vegas model, and the same
-`features.resolve_stat_window()` code path: until the current season has
-`min_current_weeks` (default 4) weeks played, everything historical comes from
-the prior season. Vegas lines are always live for the slate being projected, so
-in 2026 week 1 the statistics are 2025 while the odds are current. The window in
-force is printed and written to the Model Inputs sheet.
-
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `NFL_DFS_Projections_by_Vegas.ipynb` | Vegas model driver: config → run → styled table → Excel |
-| `NFL_Projections_Snap_Model.ipynb` | Snap model driver, 15 sections per its spec §24 |
-| `gridiron/snaps.py` | Snap model: usage, pace, matchup weight, projection |
+| `NFL_DFS_Projections_by_Vegas.ipynb` | Notebook driver: config → run → styled table → Excel |
 | `gridiron/config.py` | `ModelConfig` — every tunable |
 | `gridiron/teams.py` | Canonical abbreviations (nflverse spells the Rams `LA`, DK says `LAR`) |
 | `gridiron/scoring.py` | DraftKings Classic scoring |
@@ -261,8 +183,9 @@ force is printed and written to the Model Inputs sheet.
 | `gridiron/model.py` | Projection + probability engine, `run_pipeline()` |
 | `gridiron/validate.py` | Data-quality report |
 | `gridiron/display.py` / `excel.py` | Styler, workbook export, and flat CSV export |
-| `tests/test_snaps.py` | Snap model unit tests |
 | `scripts/make_sample_slate.py` | Synthetic DK file for smoke tests |
+| `NFL_Primetime_Showdown_Analysis.ipynb` | Prime-time Showdown history: scores, lines, top-5 hindsight lineups |
+| `gridiron/showdown.py` | DK draft-group discovery, K/DST scoring, Showdown lineup optimiser |
 
 ### Player name matching
 
@@ -277,12 +200,57 @@ dk_name,gsis_id
 Some Player,00-0012345
 ```
 
+## Prime-time Showdown analysis
+
+`NFL_Primetime_Showdown_Analysis.ipynb` looks back at every Thursday, Sunday and
+Monday night regular-season game since 2024 in DraftKings **Showdown Captain
+Mode** (1 CPT at 1.5x points and salary + 5 FLEX, $50,000 cap, both teams
+represented). For each game it reports the final score, the closing Vegas line,
+and the **top 5 lineups** that the real salaries allowed once the scores were
+known. Each of the five is a distinct set of six players with its best Captain.
+It then breaks down how those lineups were built: Captain position and salary
+rank, stack shape, kicker/DST usage and salary spent. Every player is tagged
+**W** (their team won) or **L** (lost), or **T** for a tie. A lineup's
+construction reads like `TE-L CPT + QB-L QB-W RB-W WR-W WR-W`, and the summary
+splits Captain and FLEX usage by winning vs losing side.
+
+These are hindsight-optimal lineups. They show the ceiling of what was possible,
+not what anyone actually entered; DraftKings publishes no contest-result archive.
+
+| Input | Source |
+| --- | --- |
+| Scores, closing spread/total | `nflreadpy.load_schedules()` |
+| QB/RB/WR/TE points | `load_player_stats()` → `dk_points()` |
+| Kicker points | `load_player_stats()` FG distance buckets + PATs |
+| DST points | `load_team_stats()` + defensive players' fumble-return TDs + opponent score |
+| Showdown salaries | DraftKings public draft-group API (no key) |
+
+**Salaries.** `GET api.draftkings.com/draftgroups/v1/{id}` describes a draft
+group (contest type 96 = Showdown) and `.../draftgroups/{id}/draftables` lists
+its players at CPT and FLEX prices; both still answer for past seasons. There is
+no search by date, so the first run scans every draft-group ID issued during each
+season (about 20,000 requests for 2024-2026, roughly 45 minutes at ~8 req/s).
+A dense scan is needed because Thursday Showdowns are often created on their own,
+with no NFL groups beside them. Every response is cached in `data/cache/dk/`
+(gitignored), and the resolved game → draft group map is saved to
+`data/showdown_draftgroups.csv`. Later runs, and new weeks this season, only scan
+what is new. To force a specific group, edit its row in that CSV.
+
+**Optimiser.** A binary integer program solved with `scipy.optimize.milp`
+(HiGHS). After each solve a cut forbids that six-player set, so the next solve
+must change at least one player. `tests/test_showdown.py` checks the results
+against brute-force enumeration.
+
+**Caveat.** DST points-allowed uses the opponent's final score. DraftKings only
+counts points scored while the DST is on the field, so a game with a pick-six or
+return TD given up by the offense can put a DST one tier low.
+
 ## Reference data in this repo
 
 - `NFL_DraftKings_DFS_Projection_Model_Requirements.pdf` — the original spec
 - `Vegas_Odds_Projection_Example.png` — the reference spreadsheet
 - `FantasyPros_Fantasy_Football_Points_PPR.csv` — current-season weekly PPR points,
-  the manual model input both notebooks read for the current season
+  the manual model input the notebook reads for the current season
 - `tests/fixtures/fantasypros_2025_ppr.csv` — **cross-validation fixture** of 2025
   weekly scores, not a model input (see below)
 - `NFL Team Tendencies-export-2026-08-10.csv`, `StatRankings-OWS-_-2026-NFL-Preview-.pdf`

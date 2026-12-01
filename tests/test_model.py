@@ -187,3 +187,16 @@ def test_sort_puts_unprojected_players_last(config):
 def test_config_rejects_bad_mode():
     with pytest.raises(ValueError, match="projection_mode"):
         ModelConfig(projection_mode="geometric")
+
+
+def test_nflverse_weekly_seasons_skip_current_season_when_csv_set():
+    from pathlib import Path
+
+    from gridiron.features import resolve_stat_window
+    from gridiron.model import nflverse_weekly_seasons
+
+    cfg = ModelConfig(season=2026, week=2, prior_season_weeks=4)
+    window = resolve_stat_window(cfg)
+    assert nflverse_weekly_seasons(window, cfg) == [2025, 2026]
+    with_csv = cfg.with_(current_season_points_path=Path("points.csv"))
+    assert nflverse_weekly_seasons(window, with_csv) == [2025]

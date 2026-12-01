@@ -218,6 +218,17 @@ def load_schedule(seasons: list[int]) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
+def load_team_stats(seasons: list[int]) -> pd.DataFrame:
+    """Weekly team stat lines (defense, special teams, kicking) for DST scoring."""
+    import nflreadpy as nfl
+
+    df = _to_pandas(nfl.load_team_stats(seasons))
+    for col in ("team", "opponent_team"):
+        if col in df.columns:
+            df[col] = normalize_team_series(df[col])
+    return df
+
+
 def load_injury_report(season: int, week: int) -> pd.DataFrame:
     """Injury designations for one week, keyed by ``gsis_id``."""
     import nflreadpy as nfl

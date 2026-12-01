@@ -176,11 +176,7 @@ def to_display_frame(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def uses_current_season_points(window, config) -> bool:
-    """True when current-season fantasy points come from the FantasyPros file.
-
-    Works with any config carrying ``season`` and ``current_season_points_path``
-    (``ModelConfig`` or ``SnapConfig``).
-    """
+    """True when current-season fantasy points come from the FantasyPros file."""
     return (
         getattr(config, "current_season_points_path", None) is not None
         and config.season in window.seasons

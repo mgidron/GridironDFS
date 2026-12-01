@@ -42,3 +42,4 @@ data/DKSalaries*.csv
 
 # Real DraftKings export if dropped at the repo root
 /DKSalaries*.csv
+data/cache/
